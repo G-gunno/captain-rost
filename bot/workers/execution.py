@@ -21,6 +21,7 @@ class ExecutionRiskWorker:
         self.price_queue = self.bus.subscribe("PRICE_UPDATED", maxsize=5)
         self.emergency_queue = self.bus.subscribe("EMERGENCY_DUMP", maxsize=1)
         self._btc_history = []
+        self._last_emergency_ts = 0.0
 
     async def run(self) -> None:
         logger.info("⚡ Execution Worker запущен: Многоступенчатый Коридор SL/TP и исполнение позиций...")
@@ -46,6 +47,9 @@ class ExecutionRiskWorker:
             try:
                 event = await self.emergency_queue.get()
                 tickers = event.payload
+                if not paper.positions and not paper.orders:
+                    self.emergency_queue.task_done()
+                    continue
                 logger.critical("🚨 Execution Worker: ЭКСТРЕННЫЙ ВЫХОД! Дамп рынка.")
                 results = paper.sell_all(tickers)
 
@@ -67,11 +71,14 @@ class ExecutionRiskWorker:
             self._btc_history.append((now_ts, last_btc))
             self._btc_history = [x for x in self._btc_history if now_ts - x[0] <= 300]
             if len(self._btc_history) >= 2:
-                oldest_p = self._btc_history[0][1]
-                drop_pct = (last_btc - oldest_p) / oldest_p
+                peak_p = max(x[1] for x in self._btc_history)
+                drop_pct = (last_btc - peak_p) / peak_p if peak_p > 0 else 0.0
                 if drop_pct <= -0.03:
-                    self.bus.publish("EMERGENCY_DUMP", tickers)
-                    return
+                    if (now_ts - self._last_emergency_ts) >= 300 and (paper.positions or paper.orders):
+                        self._last_emergency_ts = now_ts
+                        self._btc_history = [(now_ts, last_btc)]
+                        self.bus.publish("EMERGENCY_DUMP", tickers)
+                        return
 
         fills = paper.check_fills(tickers)
         for f in fills:
