@@ -1,18 +1,20 @@
 name: Apply Auto-Patch
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
     paths:
       - "updates/*.json"
+      - "tools/apply_patch.py"
 
 permissions:
   contents: write
 
 jobs:
   apply-patch:
-    if: "!startsWith(github.event.head_commit.message, 'patch:')"
+    if: "github.event_name == 'workflow_dispatch' || !startsWith(github.event.head_commit.message, 'patch:')"
     runs-on: ubuntu-latest
 
     steps:
@@ -28,7 +30,7 @@ jobs:
         run: pip install --quiet ruff
 
       - name: Apply patch and validate code
-        run: python tools/apply_patch.py
+        run: python -u tools/apply_patch.py
 
       - name: Commit and push patched code
         run: |
@@ -41,4 +43,5 @@ jobs:
           fi
           MSG=$(cat /tmp/patch_commit_msg.txt 2>/dev/null || echo "patch: apply update")
           git commit -m "$MSG"
+          git pull --rebase origin main
           git push
