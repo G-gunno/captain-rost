@@ -1,12 +1,17 @@
 import os
+import time
 import json
 import asyncio
 import calendar
 import html as _html
 import gzip
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
+
+os.environ["TZ"] = os.getenv("TIMEZONE", "Europe/Moscow")
+if hasattr(time, "tzset"):
+    time.tzset()
 
 import httpx
 import aiohttp.web as web
@@ -18,7 +23,7 @@ from telegram.ext import Application
 from bot.exchange.market_data import market_data
 from bot.exchange.paper_exchange import paper
 from bot.core.state import bot_state
-from bot.core.remote_state import ensure_branch
+from bot.core.remote_state import ensure_branch, download_state, upload_state
 from bot.services.reports import build_report, build_audit_html
 from bot.services.info import info_full_text, generate_whitepaper
 from bot.strategy.shadow import shadow
@@ -48,13 +53,62 @@ async def health_handler(request):
     return web.Response(status=204)
 
 
+def _filter_log_48h(text: str) -> str:
+    cutoff = datetime.now() - timedelta(hours=48)
+    out = []
+    keep = True
+    for line in text.splitlines():
+        if len(line) >= 19 and line[4] == "-" and line[7] == "-" and line[10] == " " and line[13] == ":" and line[16] == ":":
+            try:
+                dt = datetime.strptime(line[:19], "%Y-%m-%d %H:%M:%S")
+                keep = dt >= cutoff
+            except ValueError:
+                pass
+        if keep:
+            out.append(line)
+    return "\n".join(out[-5000:]) + ("\n" if out else "")
+
+
+def _restore_log_48h():
+    os.makedirs("logs", exist_ok=True)
+    log_path = Path("logs/bot.log")
+    if log_path.exists() and log_path.stat().st_size > 0:
+        return
+    try:
+        data = download_state("bot_log_48h.json")
+        if isinstance(data, dict) and data.get("text"):
+            filtered = _filter_log_48h(data["text"])
+            if filtered:
+                log_path.write_text(filtered, encoding="utf-8")
+    except Exception as e:
+        logger.debug(f"log restore skipped: {e}")
+
+
+async def _log_sync_loop():
+    await asyncio.sleep(180)
+    while True:
+        try:
+            log_path = Path("logs/bot.log")
+            if log_path.exists():
+                raw = log_path.read_text(encoding="utf-8", errors="ignore")
+                filtered = _filter_log_48h(raw)
+                if filtered:
+                    upload_state("bot_log_48h.json", {"text": filtered, "ts": int(time.time())})
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            logger.debug(f"log sync error: {e}")
+        await asyncio.sleep(600)
+
+
 async def log_download_handler(request):
     src = Path("logs/bot.log")
     if not src.exists():
         return web.Response(text="Файл лога пока пуст.", status=404)
+    text_48h = _filter_log_48h(src.read_text(encoding="utf-8", errors="ignore"))
     name = f"log_{datetime.now().strftime('%H%M%S')}.txt"
     return web.Response(
-        body=src.read_bytes(),
+        body=text_48h.encode("utf-8"),
         content_type="text/plain",
         charset="utf-8",
         headers={"Content-Disposition": f'attachment; filename="{name}"'}
@@ -900,7 +954,8 @@ async def _dispatch_command(cmd: str, args: list, chat_id=None):
         src = Path("logs/bot.log")
         if src.exists() and chat_id:
             name = f"log_{datetime.now().strftime('%H%M%S')}.txt"
-            asyncio.create_task(_send_document_to_chat(chat_id, src.read_bytes(), name, "📄 <b>Файл лога бота</b>"))
+            text_48h = _filter_log_48h(src.read_text(encoding="utf-8", errors="ignore"))
+            asyncio.create_task(_send_document_to_chat(chat_id, text_48h.encode("utf-8"), name, "📄 <b>Файл лога бота (48ч)</b>"))
         return (
             f"📄 <b>Лог работы бота</b> (файл также отправлен в чат)\n\n"
             f"📥 <a href='{public_url}/download-log'><b>Скачать свежий файл лога в браузере</b></a>\n"
@@ -1087,6 +1142,7 @@ async def run_all(application):
         task.add_done_callback(worker_callback)
 
     asyncio.create_task(report_loop())
+    asyncio.create_task(_log_sync_loop())
 
     logger.info("⚡ EDA Core успешно запущено. (DIRECT WEBHOOK REPLY MODE)")
 
@@ -1106,8 +1162,8 @@ async def run_all(application):
 
 
 def main():
-    os.makedirs("logs", exist_ok=True)
-    logger.add("logs/bot.log", rotation="5 MB", retention="7 days", enqueue=True, level="INFO")
+    _restore_log_48h()
+    logger.add("logs/bot.log", rotation="5 MB", retention="48 hours", enqueue=True, level="INFO")
 
     token = os.getenv("TELEGRAM_BOT_TOKEN")
     app = (
