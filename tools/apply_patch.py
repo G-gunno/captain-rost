@@ -32,7 +32,7 @@ def apply_operation(op: dict, idx: int) -> None:
             raise ValueError(f"Операция #{idx} ({rel_file}): отсутствует 'content'")
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(content.replace("\r\n", "\n"), encoding="utf-8")
-        print(f"  [WRITE] {rel_file}")
+        print(f"  [WRITE] {rel_file}", flush=True)
 
     elif action == "replace":
         if not target.exists():
@@ -58,58 +58,60 @@ def apply_operation(op: dict, idx: int) -> None:
 
         updated = text.replace(old_norm, new_norm) if op.get("replace_all") else text.replace(old_norm, new_norm, 1)
         target.write_text(updated, encoding="utf-8")
-        print(f"  [REPLACE] {rel_file} ({count}x)")
+        print(f"  [REPLACE] {rel_file} ({count}x)", flush=True)
 
     elif action == "delete":
         if target.exists():
             target.unlink()
-            print(f"  [DELETE] {rel_file}")
+            print(f"  [DELETE] {rel_file}", flush=True)
         else:
-            print(f"  [SKIP DELETE] {rel_file} (уже отсутствует)")
+            print(f"  [SKIP DELETE] {rel_file} (уже отсутствует)", flush=True)
 
     else:
         raise ValueError(f"Операция #{idx}: неизвестное действие '{action}'")
 
 
 def validate_codebase() -> None:
-    print("Проверка синтаксиса (py_compile)...")
+    print("Проверка синтаксиса (py_compile)...", flush=True)
     py_files = [
         p for p in ROOT.rglob("*.py")
         if not any(part in SKIP_DIRS for part in p.relative_to(ROOT).parts)
     ]
     for py_file in py_files:
         py_compile.compile(str(py_file), doraise=True)
-    print(f"  OK: проверено {len(py_files)} .py файлов")
+    print(f"  OK: проверено {len(py_files)} .py файлов", flush=True)
 
     if shutil.which("ruff"):
-        print("Проверка на критические ошибки и неопределённые имена (ruff)...")
+        print("Проверка на критические ошибки и неопределённые имена (ruff)...", flush=True)
         res = subprocess.run(
-            ["ruff", "check", "--select", "E9,F821,F822,F823,F831", "."],
+            ["ruff", "check", "--select", "E9,F821,F822,F823", "."],
             cwd=ROOT,
             capture_output=True,
             text=True,
         )
         if res.returncode != 0:
-            print(res.stdout)
-            print(res.stderr, file=sys.stderr)
+            if res.stdout:
+                print(res.stdout, flush=True)
+            if res.stderr:
+                print(res.stderr, file=sys.stderr, flush=True)
             raise RuntimeError("Ruff обнаружил критические ошибки в коде!")
-        print("  OK: критических ошибок и NameError нет")
+        print("  OK: критических ошибок и NameError нет", flush=True)
 
 
 def main() -> int:
     if not UPDATES_DIR.exists():
-        print("Папка updates/ отсутствует, применять нечего.")
+        print("Папка updates/ отсутствует, применять нечего.", flush=True)
         return 0
 
     patch_files = sorted(UPDATES_DIR.glob("*.json"))
     if not patch_files:
-        print("Новых файлов патчей в updates/*.json нет.")
+        print("Новых файлов патчей в updates/*.json нет.", flush=True)
         return 0
 
     descriptions = []
 
     for patch_file in patch_files:
-        print(f"Применение патча: {patch_file.name}")
+        print(f"Применение патча: {patch_file.name}", flush=True)
         data = json.loads(patch_file.read_text(encoding="utf-8"))
         desc = (data.get("description") or patch_file.stem).strip()
         descriptions.append(desc)
@@ -125,11 +127,11 @@ def main() -> int:
 
     for patch_file in patch_files:
         patch_file.unlink()
-        print(f"Удалён обработанный патч: {patch_file.name}")
+        print(f"Удалён обработанный патч: {patch_file.name}", flush=True)
 
     commit_msg = f"patch: {'; '.join(descriptions)}"
     COMMIT_MSG_FILE.write_text(commit_msg, encoding="utf-8")
-    print(f"Готово! Сообщение коммита: {commit_msg}")
+    print(f"Готово! Сообщение коммита: {commit_msg}", flush=True)
     return 0
 
 
@@ -137,5 +139,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as exc:
-        print(f"❌ ОШИБКА ПАТЧА: {exc}", file=sys.stderr)
+        print(f"❌ ОШИБКА ПАТЧА: {exc}", file=sys.stderr, flush=True)
         sys.exit(1)
