@@ -84,8 +84,8 @@ class MarketData:
         cache_key = f"{symbol}_{interval}_{limit}"
         now = time.time()
         
-        # Часовики ("60") кэшируем на 15 минут (900 сек). 15-минутки не кэшируем.
-        ttl = 900 if interval == "60" else 0
+        # Часовики ("60") кэшируем на 15 минут (900 сек), но для BTCUSDT — 3 минуты (180 сек) для быстрого отклика стоп-крана.
+        ttl = (180 if symbol == "BTCUSDT" else 900) if interval == "60" else 0
         
         if ttl > 0 and cache_key in _kline_cache and now - _kline_cache[cache_key]['ts'] < ttl:
             return _kline_cache[cache_key]['data']

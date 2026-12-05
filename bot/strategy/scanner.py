@@ -36,6 +36,11 @@ SYNTHETIC_BASES = {
     "MCDX", "NFLXX", "DFDVX", "MSFTX", "BRKX", "INTCX", "SPCXX",
 }
 
+WRAPPED_BASES = {
+    "STETH", "WETH", "WBTC", "WBETH", "CBETH", "METH", "BETH", "RETH",
+    "BBSOL", "BNSOL", "MSOL", "JITOSOL", "STSOL",
+}
+
 BASE_THRESHOLDS = {
     "bull": {"rocket": 6.0, "sniper": 5.5, "reversal": 5.3},
     "neutral": {"rocket": 6.4, "sniper": 5.9, "reversal": 5.7},
@@ -91,7 +96,7 @@ def is_tradable(symbol):
     if not symbol.endswith("USDT"):
         return False
     base = symbol[:-4]
-    if base in STABLE_BASES or base in SYNTHETIC_BASES:
+    if base in STABLE_BASES or base in SYNTHETIC_BASES or base in WRAPPED_BASES:
         return False
     if base.endswith(("3L", "3S", "5L", "5S")):
         return False
