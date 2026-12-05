@@ -1,14 +1,23 @@
 import json
-import py_compile
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+
 ROOT = Path(__file__).resolve().parent.parent
 UPDATES_DIR = ROOT / "updates"
 COMMIT_MSG_FILE = Path("/tmp/patch_commit_msg.txt")
 SKIP_DIRS = {".git", "__pycache__", ".venv", "venv", "storage", "logs"}
+
+GITIGNORE_CONTENT = """__pycache__/
+*.py[cod]
+*$py.class
+storage/
+logs/
+.env
+"""
 
 
 def safe_path(rel_path: str) -> Path:
@@ -16,6 +25,37 @@ def safe_path(rel_path: str) -> Path:
     if not target.is_relative_to(ROOT):
         raise ValueError(f"Запрещённый путь вне репозитория: {rel_path}")
     return target
+
+
+def cleanup_pycache() -> int:
+    removed = 0
+    for cache_dir in list(ROOT.rglob("__pycache__")):
+        if ".git" in cache_dir.parts:
+            continue
+        shutil.rmtree(cache_dir, ignore_errors=True)
+        removed += 1
+    for pyc in list(ROOT.rglob("*.pyc")):
+        if ".git" in pyc.parts:
+            continue
+        pyc.unlink(missing_ok=True)
+        removed += 1
+    if removed:
+        print(f"  [CLEAN] удалено кэш-объектов __pycache__/*.pyc: {removed}", flush=True)
+    return removed
+
+
+def ensure_gitignore() -> bool:
+    gi_path = ROOT / ".gitignore"
+    if gi_path.exists():
+        text = gi_path.read_text(encoding="utf-8")
+        if "__pycache__/" in text:
+            return False
+        gi_path.write_text(text.rstrip() + "\n" + GITIGNORE_CONTENT, encoding="utf-8")
+        print("  [UPDATE] .gitignore", flush=True)
+        return True
+    gi_path.write_text(GITIGNORE_CONTENT, encoding="utf-8")
+    print("  [WRITE] .gitignore", flush=True)
+    return True
 
 
 def apply_operation(op: dict, idx: int) -> None:
@@ -72,13 +112,14 @@ def apply_operation(op: dict, idx: int) -> None:
 
 
 def validate_codebase() -> None:
-    print("Проверка синтаксиса (py_compile)...", flush=True)
+    print("Проверка синтаксиса в памяти (без создания __pycache__)...", flush=True)
     py_files = [
         p for p in ROOT.rglob("*.py")
         if not any(part in SKIP_DIRS for part in p.relative_to(ROOT).parts)
     ]
     for py_file in py_files:
-        py_compile.compile(str(py_file), doraise=True)
+        source = py_file.read_text(encoding="utf-8")
+        compile(source, str(py_file), "exec")
     print(f"  OK: проверено {len(py_files)} .py файлов", flush=True)
 
     if shutil.which("ruff"):
@@ -99,15 +140,10 @@ def validate_codebase() -> None:
 
 
 def main() -> int:
-    if not UPDATES_DIR.exists():
-        print("Папка updates/ отсутствует, применять нечего.", flush=True)
-        return 0
+    cleaned = cleanup_pycache()
+    gi_changed = ensure_gitignore()
 
-    patch_files = sorted(UPDATES_DIR.glob("*.json"))
-    if not patch_files:
-        print("Новых файлов патчей в updates/*.json нет.", flush=True)
-        return 0
-
+    patch_files = sorted(UPDATES_DIR.glob("*.json")) if UPDATES_DIR.exists() else []
     descriptions = []
 
     for patch_file in patch_files:
@@ -123,11 +159,19 @@ def main() -> int:
         for idx, op in enumerate(ops, 1):
             apply_operation(op, idx)
 
+    if not patch_files and not cleaned and not gi_changed:
+        print("Новых файлов патчей в updates/*.json нет.", flush=True)
+        return 0
+
     validate_codebase()
+    cleanup_pycache()
 
     for patch_file in patch_files:
         patch_file.unlink()
         print(f"Удалён обработанный патч: {patch_file.name}", flush=True)
+
+    if not descriptions:
+        descriptions.append("remove __pycache__ and add .gitignore")
 
     commit_msg = f"patch: {'; '.join(descriptions)}"
     COMMIT_MSG_FILE.write_text(commit_msg, encoding="utf-8")
