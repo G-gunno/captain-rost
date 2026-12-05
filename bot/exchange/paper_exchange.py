@@ -91,7 +91,7 @@ class PaperExchange:
         self.chart_events = pruned[-MAX_TOTAL_EVENTS:]
         return self.chart_events
 
-    def save(self):
+    def save(self, force: bool = False):
         payload = {
             "usdt": self.usdt,
             "funding": self.funding,
@@ -108,7 +108,7 @@ class PaperExchange:
             self.state_file.write_text(json.dumps(payload, ensure_ascii=False))
         except Exception as e:
             logger.error(f"Paper save error: {e}")
-        if time.time() - self._last_upload > 60:
+        if force or time.time() - self._last_upload > 60:
             self._last_upload = time.time()
             upload_state(REMOTE_PATH, payload)
 
@@ -566,7 +566,7 @@ class PaperExchange:
             self.funding_coins.clear()
         self.usdt = self.start_usdt
         self.funding = 0.0
-        self.save()
+        self.save(force=True)
         logger.info("paper: торговая статистика, позиции, балансы и накопления сброшены")
 
     def equity(self, prices):

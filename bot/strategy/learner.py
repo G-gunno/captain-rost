@@ -117,7 +117,7 @@ class Learner:
             self.grade_a_streak = int(data.get("grade_a_streak", 0))
             logger.info("learner: опыт загружен, веса тренда защищены (Structural Anchor)")
 
-    def save(self):
+    def save(self, force: bool = False):
         payload = {
             "weights": self.weights,
             "results": self.results[-200:],
@@ -139,7 +139,7 @@ class Learner:
             STATE_FILE.write_text(json.dumps(payload, ensure_ascii=False))
         except Exception as e:
             logger.error(f"learner save error: {e}")
-        if time.time() - self._last_upload > 3600:
+        if force or time.time() - self._last_upload > 3600:
             self._last_upload = time.time()
             upload_state(REMOTE_PATH, payload)
 
@@ -339,7 +339,7 @@ class Learner:
         self.pattern_stats = {}
         self.grade_stats = {"A+": [], "B": []}
         self.grade_a_streak = 0
-        self.save()
+        self.save(force=True)
         logger.info("learner: опыт сброшен")
 
     def reset_stats(self):
@@ -356,7 +356,7 @@ class Learner:
         self.pattern_stats = {}
         self.grade_stats = {"A+": [], "B": []}
         self.grade_a_streak = 0
-        self.save()
+        self.save(force=True)
         logger.info("learner: статистика сброшена")
 
     def winrate(self):

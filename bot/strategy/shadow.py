@@ -81,7 +81,7 @@ class Shadow:
                 f"shadow: загружен ({len(self.episodes)} эпиз., ДНК {len(self.coin_dna)} монет, hunt={self.tuning['hunt']})"
             )
 
-    def save(self):
+    def save(self, force: bool = False):
         if len(self.coin_dna) > 400:
             sorted_dna = sorted(self.coin_dna.items(), key=lambda kv: kv[1].get("ts", 0), reverse=True)[:350]
             self.coin_dna = dict(sorted_dna)
@@ -99,7 +99,7 @@ class Shadow:
             STATE_FILE.write_text(json.dumps(payload, ensure_ascii=False))
         except Exception as e:
             logger.error(f"shadow save error: {e}")
-        if time.time() - self._last_upload > 3600:
+        if force or time.time() - self._last_upload > 3600:
             self._last_upload = time.time()
             upload_state(REMOTE_PATH, payload)
 
@@ -592,7 +592,7 @@ class Shadow:
             "sl_mult": 1.0, "tp_mult": 1.0,
             "signal_windows": {"rsi_hi": 90, "chg_hi": 30, "vol_lo": 1.3},
         }
-        self.save()
+        self.save(force=True)
         logger.info("shadow: журнал автотюна полностью сброшен")
 
 
