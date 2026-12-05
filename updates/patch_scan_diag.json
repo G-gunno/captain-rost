@@ -1,0 +1,23 @@
+{
+  "description": "add per-scan diagnostic summary for BTC 1H state and BEAR shield counts",
+  "operations": [
+    {
+      "action": "replace",
+      "file": "bot/strategy/scanner.py",
+      "old": "    btc_1h_falling = False\n    if len(btc_candles_1h) >= 25:\n        btc_c1h = [c[\"close\"] for c in btc_candles_1h]\n        btc_e21_s = ema(btc_c1h, 21)\n        btc_1h_falling = (btc_c1h[-1] < btc_e21_s[-1] * 0.999) or (btc_e21_s[-1] < btc_e21_s[-3] * 0.9995)",
+      "new": "    btc_1h_falling = False\n    btc_1h_vs_ema_pct = 0.0\n    if len(btc_candles_1h) >= 25:\n        btc_c1h = [c[\"close\"] for c in btc_candles_1h]\n        btc_e21_s = ema(btc_c1h, 21)\n        btc_1h_falling = (btc_c1h[-1] < btc_e21_s[-1] * 0.999) or (btc_e21_s[-1] < btc_e21_s[-3] * 0.9995)\n        if btc_e21_s[-1] > 0:\n            btc_1h_vs_ema_pct = (btc_c1h[-1] - btc_e21_s[-1]) / btc_e21_s[-1] * 100.0"
+    },
+    {
+      "action": "replace",
+      "file": "bot/strategy/scanner.py",
+      "old": "            # Медвежий стоп-кран: при падающем BTC в BEAR берём только независимые монеты (corr < 0.35) в тренде/трамплине (фикс FF, бан MON/ASTER/ETH)\n            if regime == \"bear\":\n                if btc_1h_falling:",
+      "new": "            # Медвежий стоп-кран: при падающем BTC в BEAR берём только независимые монеты (corr < 0.35) в тренде/трамплине (фикс FF, бан MON/ASTER/ETH)\n            if regime == \"bear\" and gate_1h != \"1H_BAN\":\n                if btc_1h_falling:"
+    },
+    {
+      "action": "replace",
+      "file": "bot/strategy/scanner.py",
+      "old": "    SCAN_SUMMARY[\"text\"] = \" | \".join(parts_html) or \"сигналов нет\"\n    SCAN_SUMMARY[\"thrs\"] = thrs\n    SCAN_SUMMARY[\"ts\"] = time.time()\n    logger.info(f\"Scan top: {' | '.join(parts_plain) or 'сигналов нет'}\")",
+      "new": "    bear_shield_list = [c for c in all_analyzed if str(c.get(\"reason_1h\", \"\")).startswith(\"BEAR \")]\n    other_ban_cnt = sum(1 for c in all_analyzed if c.get(\"gate_1h\") == \"1H_BAN\" and not str(c.get(\"reason_1h\", \"\")).startswith(\"BEAR \"))\n    hold_cnt = sum(1 for c in all_structural if c.get(\"tactical_hold\"))\n    btc_state_txt = f\"⬇️ падает ({btc_1h_vs_ema_pct:+.2f}% от 1H EMA21)\" if btc_1h_falling else f\"⬆️ держится ({btc_1h_vs_ema_pct:+.2f}% от 1H EMA21)\"\n    near_miss_txt = \"\"\n    if not parts_plain and bear_shield_list:\n        top_shielded = sorted(bear_shield_list, key=lambda x: x.get(\"unbanned_score\", 0.0), reverse=True)[:3]\n        near_miss_txt = \" | под стоп-краном: \" + \", \".join(\n            f\"{c['symbol'][:-4]}({c.get('unbanned_score', 0):.1f}, ₿{c.get('corr', 0):.2f})\" for c in top_shielded\n        )\n    elif not parts_plain and all_analyzed:\n        top_banned = sorted(all_analyzed, key=lambda x: x.get(\"unbanned_score\", 0.0), reverse=True)[:3]\n        near_miss_txt = \" | топ в 1H_BAN: \" + \", \".join(\n            f\"{c['symbol'][:-4]}({c.get('unbanned_score', 0):.1f}, ₿{c.get('corr', 0):.2f})\" for c in top_banned\n        )\n\n    SCAN_SUMMARY[\"text\"] = \" | \".join(parts_html) or \"сигналов нет\"\n    SCAN_SUMMARY[\"thrs\"] = thrs\n    SCAN_SUMMARY[\"ts\"] = time.time()\n    logger.info(\n        f\"Scan diag [{regime.upper()} | BTC 1H {btc_state_txt}]: \"\n        f\"пул {len(pool)} -> анализ {len(all_analyzed)} | \"\n        f\"🛡 стоп-кран: {len(bear_shield_list)} | 🚫 1H_BAN: {other_ban_cnt} | \"\n        f\"⏸ hold: {hold_cnt} | ✅ готово: {len(scored)}{near_miss_txt}\"\n    )\n    logger.info(f\"Scan top: {' | '.join(parts_plain) or 'сигналов нет'}\")"
+    }
+  ]
+}
