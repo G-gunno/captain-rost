@@ -16,13 +16,14 @@ def min_order_threshold(equity: float) -> float:
     return round(min(25.0, max(MIN_ORDER_USDT, equity * 0.015)), 2)
 
 
-def buy_size(equity, score, thr, liquidity=10_000_000, free_usdt=None, entry_mode="sniper", grade="B", symbol: str = None):
+def buy_size(equity, score, thr, liquidity=10_000_000, free_usdt=None, entry_mode="sniper", grade="B", symbol: str = None, max_share: float = None):
+    eff_max_share = min(MAX_SHARE, float(max_share)) if max_share is not None else MAX_SHARE
     strength = min(1.0, max(0.25, (score - thr + 1.0) / 3.0))
-    share = MAX_SHARE * (0.55 + 0.45 * strength)
+    share = eff_max_share * (0.55 + 0.45 * strength)
 
     if grade == "A+":
         trust_mult = learner.grade_a_trust_mult()
-        share *= (1.18 * trust_mult)
+        share *= (1.15 * trust_mult)
     else:
         if entry_mode in ("reversal", "rocket"):
             share *= 0.85
@@ -35,7 +36,7 @@ def buy_size(equity, score, thr, liquidity=10_000_000, free_usdt=None, entry_mod
         if kelly <= 0.05:
             share *= 0.65
         else:
-            kelly_share = MAX_SHARE * (0.5 + kelly)
+            kelly_share = eff_max_share * (0.5 + kelly)
             share = (share * 0.6) + (kelly_share * 0.4)
 
     target = equity * share
@@ -50,7 +51,7 @@ def buy_size(equity, score, thr, liquidity=10_000_000, free_usdt=None, entry_mod
     if cap < min_thr and free_usdt is not None and free_usdt >= min_thr:
         cap = free_usdt * 0.95
 
-    size = min(target, cap, equity * MAX_SHARE)
+    size = min(target, cap, equity * eff_max_share)
     return round(size, 2) if size >= min_thr else 0.0
 
 

@@ -60,8 +60,8 @@ SECTOR_TAG_MAP = {
 # ===== КАП-ТИРЫ CMC =====
 TIER_EMOJI = {"TOP20": "🐋", "MID": "🐘", "SMALL": "🐅", "MICRO": "🐭"}
 TIER_NAMES = {
-    "TOP20": "Топ-20 · киты",
-    "MID": "21–100 · слоны",
+    "TOP20": "Топ-23 · киты",
+    "MID": "24–100 · слоны",
     "SMALL": "101–500 · тигры",
     "MICRO": "500+ · мыши",
 }
@@ -70,7 +70,7 @@ TIER_NAMES = {
 def tier_of(rank):
     if rank is None:
         return "MICRO"
-    if rank <= 20:
+    if rank <= 23:
         return "TOP20"
     if rank <= 100:
         return "MID"

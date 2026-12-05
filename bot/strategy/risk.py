@@ -26,43 +26,51 @@ TIER_MAX_SL = {
 }
 
 TIER_TRAIL_CONFIG = {
-    "TOP20": {"runner_dist": 0.013, "lock_trigger_pct": 1.85, "lock_dist": 0.005},
-    "MID":   {"runner_dist": 0.015, "lock_trigger_pct": 2.10, "lock_dist": 0.006},
-    "SMALL": {"runner_dist": 0.018, "lock_trigger_pct": 2.35, "lock_dist": 0.007},
-    "MICRO": {"runner_dist": 0.020, "lock_trigger_pct": 2.60, "lock_dist": 0.008},
+    "TOP20": {"runner_dist": 0.016, "lock_trigger_pct": 2.10, "lock_dist": 0.006},
+    "MID":   {"runner_dist": 0.018, "lock_trigger_pct": 2.35, "lock_dist": 0.007},
+    "SMALL": {"runner_dist": 0.022, "lock_trigger_pct": 2.65, "lock_dist": 0.008},
+    "MICRO": {"runner_dist": 0.024, "lock_trigger_pct": 2.90, "lock_dist": 0.009},
 }
 
 TRADE_POLICIES = {
     "STRICT": {
-        "max_portfolio_risk_pct": 8.0,
-        "risk_per_trade_core": 1.25,
-        "risk_per_trade_alt": 1.00,
-        "min_rr_sniper": 0.88,
-        "min_rr_alt": 0.80,
-        "require_grade_a_for_alt": False,
+        "max_portfolio_risk_pct": 0.65,
+        "risk_per_trade_core": 0.14,
+        "risk_per_trade_alt": 0.10,
+        "max_share": 0.07,
+        "max_positions": 3,
+        "min_rr_sniper": 1.05,
+        "min_rr_alt": 0.95,
+        "require_grade_a_for_alt": True,
     },
     "CAUTIOUS": {
-        "max_portfolio_risk_pct": 10.0,
-        "risk_per_trade_core": 1.50,
-        "risk_per_trade_alt": 1.20,
-        "min_rr_sniper": 0.88,
-        "min_rr_alt": 0.80,
-        "require_grade_a_for_alt": False,
+        "max_portfolio_risk_pct": 1.10,
+        "risk_per_trade_core": 0.18,
+        "risk_per_trade_alt": 0.14,
+        "max_share": 0.10,
+        "max_positions": 5,
+        "min_rr_sniper": 0.95,
+        "min_rr_alt": 0.88,
+        "require_grade_a_for_alt": True,
     },
     "NORMAL": {
-        "max_portfolio_risk_pct": 12.0,
-        "risk_per_trade_core": 1.75,
-        "risk_per_trade_alt": 1.45,
-        "min_rr_sniper": 0.86,
-        "min_rr_alt": 0.78,
+        "max_portfolio_risk_pct": 1.80,
+        "risk_per_trade_core": 0.24,
+        "risk_per_trade_alt": 0.18,
+        "max_share": 0.12,
+        "max_positions": 8,
+        "min_rr_sniper": 0.90,
+        "min_rr_alt": 0.82,
         "require_grade_a_for_alt": False,
     },
     "AGGRESSIVE": {
-        "max_portfolio_risk_pct": 16.0,
-        "risk_per_trade_core": 2.10,
-        "risk_per_trade_alt": 1.75,
-        "min_rr_sniper": 0.85,
-        "min_rr_alt": 0.78,
+        "max_portfolio_risk_pct": 2.40,
+        "risk_per_trade_core": 0.30,
+        "risk_per_trade_alt": 0.24,
+        "max_share": 0.14,
+        "max_positions": 10,
+        "min_rr_sniper": 0.86,
+        "min_rr_alt": 0.80,
         "require_grade_a_for_alt": False,
     },
 }
@@ -112,23 +120,29 @@ def evaluate_setup_grade(cand: dict) -> str:
     r_val = sv.get("rsi", 50.0)
     sup_touches = cand.get("sup_touches", 0)
 
-    is_prime_1h = gate_1h in ("1H_DIP_BOUNCE", "1H_EMA21_RECLAIM", "1H_SUPER_TREND")
-    has_strong_slab_setup = (sup_touches >= 2 and pos_in_48h <= 0.40 and (vol_ratio >= 1.20 or r_val <= 45.0))
+    is_trend_1h = gate_1h in ("1H_TREND_OK", "1H_SUPER_TREND") and pos_in_48h <= 0.82
+    is_reclaim_1h = gate_1h == "1H_EMA21_RECLAIM" and pos_in_48h <= 0.55
 
-    if not strong_pats and not is_prime_1h and not has_strong_slab_setup:
+    if not strong_pats and not is_trend_1h and not is_reclaim_1h:
         return "B"
 
-    confluence = 2 if (strong_pats or is_prime_1h) else 1
-    if strong_pats and sup_touches >= 2:
+    confluence = 0
+    if strong_pats:
         confluence += 1
-    if is_prime_1h or (gate_1h == "1H_TREND_OK" and pos_in_48h <= 0.65):
+    if is_trend_1h or is_reclaim_1h:
         confluence += 1
-    if vol_ratio >= 1.25 or r_val <= 40:
+    if sup_touches >= 2:
         confluence += 1
-    if tier in ("TOP20", "MID") or corr < 0.45:
+    if vol_ratio >= 1.30:
+        confluence += 1
+    if corr < 0.35:
+        confluence += 1
+    if tier in ("TOP20", "MID") and is_trend_1h and r_val <= 62:
         confluence += 1
 
-    return "A+" if confluence >= 4 else "B"
+    if confluence >= 4 or (confluence >= 3 and (is_trend_1h or is_reclaim_1h) and corr < 0.35):
+        return "A+"
+    return "B"
 
 
 def calc_total_open_risk_pct(positions: dict, orders: list, equity: float) -> float:
@@ -345,7 +359,7 @@ def update_position_sl(pos: dict, max_p: float, last_price: float = None, candle
     now_ts = int(time.time())
     pos_age = now_ts - int(pos.get("entry_time", now_ts))
 
-    is_climax = (r15 >= 77) or (a15 > 0 and e21 > 0 and (last_p - e21) > 3.0 * a15)
+    is_climax = (r15 >= 84) or (a15 > 0 and e21 > 0 and (last_p - e21) > 3.8 * a15)
 
     if pos.get("tp1_done"):
         tp1_ref = float(pos.get("tp1_price") or pos.get("initial_tp") or 0.0)
@@ -371,8 +385,8 @@ def update_position_sl(pos: dict, max_p: float, last_price: float = None, candle
                 anchor = (0.45 * e50 + 0.55 * e21) if wave_class == "long_wave" else e21
                 wave_step_sl = anchor - 0.45 * a15
 
-        dist_mult = 1.15 if wave_class == "long_wave" else (0.80 if wave_class == "short_wave" else 0.95)
-        if peak_profit_pct >= tp1_pct + 1.5:
+        dist_mult = 1.25 if wave_class == "long_wave" else (0.85 if wave_class == "short_wave" else 1.00)
+        if peak_profit_pct >= max(tp1_pct + 4.5, 6.0):
             dist_mult *= 0.80
         runner_trail = _round_px(max_p * (1.0 - cfg["runner_dist"] * dist_mult))
 

@@ -194,6 +194,11 @@ class OrderManagerWorker:
             if sym in paper.positions or any(o["symbol"] == sym for o in paper.orders):
                 continue
 
+            max_total_pos = min(policy.get("max_positions", 10), 3 if regime == "bear" else 10)
+            if len(paper.positions) >= max_total_pos:
+                logger.debug(f"OrderManager: {sym} пропущен -> лимит позиций ({len(paper.positions)}/{max_total_pos}, {risk_mode}/{regime})")
+                continue
+
             sector = cand.get("sector", "Other")
             tier = cand.get("tier") or "SMALL"
             entry_mode = cand.get("entry_mode", "sniper")
@@ -249,6 +254,9 @@ class OrderManagerWorker:
                     continue
 
             grade = evaluate_setup_grade(cand)
+            if regime == "bear" and grade != "A+":
+                logger.info(f"OrderManager: {sym} пропущен -> в BEAR разрешены только [💎] A+ сетапы")
+                continue
             if policy["require_grade_a_for_alt"] and entry_mode in ("reversal", "rocket"):
                 if grade != "A+":
                     logger.info(f"OrderManager: {sym} пропущен -> режим {risk_mode} требует [💎] A+ для {entry_mode}")
@@ -263,12 +271,7 @@ class OrderManagerWorker:
                     logger.debug(f"OrderManager: {sym} [B] пропущен -> последний слот тира {tier} забронирован под [💎] A+")
                     continue
 
-            name = await get_coin_name(base)
-            neg, pos_news, mentions, _ = check_sentiment(news_items, [base, name])
-            if neg >= 2 and neg >= (pos_news * 2) and neg >= (mentions * 0.33):
-                logger.info(f"OrderManager: {sym} отклонен -> токсичные новости ({neg}/{mentions})")
-                bot_state.set_cooldown(sym, 7200)
-                continue
+            # Новостной фильтр отключён от торговых решений (инфо-режим /news)
 
             thr = cand.get("thr") or thrs.get(entry_mode, 6.0)
             off = entry_offset(cand["score"], thr, regime, cand["atr_pct"], entry_mode, tier=tier, is_accumulation=is_accum, symbol=sym)
@@ -350,13 +353,13 @@ class OrderManagerWorker:
             current_risk_pct = calc_total_open_risk_pct(paper.positions, self._effective_orders_for_risk(), equity)
             avail_risk_budget_pct = policy["max_portfolio_risk_pct"] - current_risk_pct
 
-            if avail_risk_budget_pct <= 0.15:
+            if avail_risk_budget_pct <= 0.04:
                 if self._try_rotate_order(cand, grade, tickers, reason_tag="лимит Portfolio VaR"):
                     current_risk_pct = calc_total_open_risk_pct(paper.positions, self._effective_orders_for_risk(), equity)
                     avail_risk_budget_pct = policy["max_portfolio_risk_pct"] - current_risk_pct
 
-            if avail_risk_budget_pct <= 0.15:
-                logger.debug(f"OrderManager: {sym} пропущен -> лимит риска исчерпан")
+            if avail_risk_budget_pct <= 0.04:
+                logger.debug(f"OrderManager: {sym} пропущен -> лимит риска исчерпан ({current_risk_pct:.2f}%/{policy['max_portfolio_risk_pct']}%)")
                 continue
 
             effective_risk_pct = min(trade_risk_budget_pct, avail_risk_budget_pct)
@@ -370,12 +373,14 @@ class OrderManagerWorker:
                     locked_usdt = paper.effective_locked_usdt()
                     free_usdt = max(0.0, paper.usdt - locked_usdt)
 
+            eff_max_share = min(policy.get("max_share", 0.12), 0.06 if regime == "bear" else 0.14)
             size_base = buy_size(
                 equity, cand["score"], thr, cand["liquidity"], free_usdt,
-                entry_mode=entry_mode, grade=grade, symbol=sym
+                entry_mode=entry_mode, grade=grade, symbol=sym,
+                max_share=eff_max_share
             )
 
-            size = min(size_base, size_by_risk, free_usdt * 0.98, equity * 0.14)
+            size = min(size_base, size_by_risk, free_usdt * 0.98, equity * eff_max_share)
             size = round(size, 2)
 
             if size < min_usdt_order:

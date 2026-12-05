@@ -233,7 +233,7 @@ async def chart_handler(request):
                 include_plotlyjs="cdn",
                 full_html=True,
                 config={
-                    "editable": True,
+                    "editable": False,
                     "scrollZoom": True,
                     "edits": {"shapePosition": True, "annotationPosition": True, "titleText": False, "axisTitleText": False},
                     "displayModeBar": False,
@@ -285,6 +285,18 @@ async def chart_handler(request):
             shot_script = f"""
             <script>
               let activeDrawTool = null;
+              let baseShapeCount = 0;
+
+              window.addEventListener('load', function() {{
+                const gd = document.querySelector('.js-plotly-plot');
+                if (!gd || !gd.layout) return;
+                const shapes = gd.layout.shapes || [];
+                baseShapeCount = shapes.length;
+                if (baseShapeCount > 0) {{
+                  const locked = shapes.map(s => Object.assign({{}}, s, {{ editable: false }}));
+                  Plotly.relayout(gd, {{ shapes: locked }});
+                }}
+              }});
 
               const TOOL_STYLES = {{
                 buy:   {{ dragmode: 'drawrect',   color: '#ffffff', fill: 'rgba(255, 255, 255, 0.08)', btnId: 'draw-buy-btn' }},
@@ -320,7 +332,8 @@ async def chart_handler(request):
                   dragmode: cfg.dragmode,
                   newshape: {{
                     line: {{ color: cfg.color, width: 2.5 }},
-                    fillcolor: cfg.fill
+                    fillcolor: cfg.fill,
+                    editable: true
                   }}
                 }});
               }}
@@ -333,15 +346,16 @@ async def chart_handler(request):
 
               function undoLastShape() {{
                 const gd = document.querySelector('.js-plotly-plot');
-                if (!gd || !gd.layout || !gd.layout.shapes || !gd.layout.shapes.length) return;
+                if (!gd || !gd.layout || !gd.layout.shapes || gd.layout.shapes.length <= baseShapeCount) return;
                 const nextShapes = gd.layout.shapes.slice(0, -1);
                 Plotly.relayout(gd, {{ shapes: nextShapes }});
               }}
 
               function clearAllShapes() {{
                 const gd = document.querySelector('.js-plotly-plot');
-                if (!gd) return;
-                Plotly.relayout(gd, {{ shapes: [] }});
+                if (!gd || !gd.layout || !gd.layout.shapes) return;
+                const baseShapes = gd.layout.shapes.slice(0, baseShapeCount);
+                Plotly.relayout(gd, {{ shapes: baseShapes }});
               }}
 
               async function takeChartScreenshot() {{

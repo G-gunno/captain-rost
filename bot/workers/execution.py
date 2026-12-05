@@ -180,16 +180,19 @@ class ExecutionRiskWorker:
                     if is_green_push and r_steps < 5 and remaining_notional >= 18.0:
                         tp_hit_price = pos["tp"]
                         step_num = r_steps + 2
-                        part_qty = pos["qty"] * 0.25
+                        part_qty = pos["qty"] * 0.20
                         ex = paper.sell_partial(sym, part_qty, tp_hit_price, f"🔥 TP{step_num} Ступень")
                         pos["runner_steps"] = r_steps + 1
 
                         a15 = float(pos.get("_atr15") or (last * 0.008))
-                        # Поджимаем SL прямо под пробитую планку (-0.50%), чтобы если это одиночный прокол — забрать профит на откате,
-                        # а если это памп (CAP, ARX, INJ) — ехать дальше по ступенькам!
-                        pos["sl"] = _round_px(max(pos["sl"], tp_hit_price * 0.9948, last - 0.50 * a15))
+                        e21_ref = float(pos.get("_ema21") or 0.0)
+                        # Даём пампу дышать (фикс FFUSDT): не душим SL в -0.5%, держим под 15m EMA21 или -1.35% от пробоя
+                        step_sl_cap = min(tp_hit_price * 0.9865, last - 1.15 * a15)
+                        if e21_ref > 0:
+                            step_sl_cap = min(step_sl_cap, e21_ref - 0.35 * a15)
+                        pos["sl"] = _round_px(max(pos["sl"], step_sl_cap))
                         pos["sl_state"] = "ABOVE_TP1"
-                        pos["tp"] = _round_px(max(last * 1.0085, last + 0.95 * a15))
+                        pos["tp"] = _round_px(max(last * 1.0150, last + 1.35 * a15))
                         pos["_last_notified_sl_str"] = fmt_price(pos["sl"])
                         pos["_last_notified_sl_state"] = "ABOVE_TP1"
                         pos["_last_sl_notify_ts"] = now_ts

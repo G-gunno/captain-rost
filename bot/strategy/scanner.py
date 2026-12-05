@@ -38,8 +38,8 @@ SYNTHETIC_BASES = {
 
 BASE_THRESHOLDS = {
     "bull": {"rocket": 6.0, "sniper": 5.5, "reversal": 5.3},
-    "neutral": {"rocket": 6.3, "sniper": 5.8, "reversal": 5.5},
-    "bear": {"rocket": 6.6, "sniper": 6.0, "reversal": 5.8},
+    "neutral": {"rocket": 6.4, "sniper": 5.9, "reversal": 5.7},
+    "bear": {"rocket": 6.9, "sniper": 6.5, "reversal": 6.3},
 }
 
 TIER_CORR_LIMITS = {
@@ -81,9 +81,9 @@ def get_thresholds(regime):
     t = shadow.tuning
 
     return {
-        "rocket": round(max(0.0, min(6.8, base["rocket"] + adj + min(0.20, t.get("nudge_rocket", 0.0)))), 2),
-        "sniper": round(max(0.0, min(6.4, base["sniper"] + adj + min(0.20, t.get("nudge_sniper", 0.0)))), 2),
-        "reversal": round(max(0.0, min(6.2, base["reversal"] + adj + min(0.15, t.get("nudge_reversal", 0.0)))), 2),
+        "rocket": round(max(0.0, min(7.3, base["rocket"] + adj + min(0.35, t.get("nudge_rocket", 0.0)))), 2),
+        "sniper": round(max(0.0, min(7.0, base["sniper"] + adj + min(0.35, t.get("nudge_sniper", 0.0)))), 2),
+        "reversal": round(max(0.0, min(6.8, base["reversal"] + adj + min(0.30, t.get("nudge_reversal", 0.0)))), 2),
     }
 
 
@@ -306,14 +306,16 @@ def validate_1h_structure(candles_1h: list, nearest_sup: float, sup_touches: int
     room_to_e50_1h_pct = ((e50_1h - last_1h) / last_1h * 100.0) if (e50_1h > last_1h and last_1h > 0) else 2.5
     is_1h_ema21_reclaim = (
         e21_1h <= e50_1h * 1.001 and
-        last_1h >= e21_1h * 0.9990 and
-        (prev_1h["close"] >= e21_1h * 0.9985 or curr_1h["close"] > curr_1h["open"] * 1.003) and
-        e21_flat_or_rising_1h and
+        last_1h > e21_1h * 1.0015 and
+        prev_1h["close"] > e21_1h * 1.0005 and
+        prev2_1h["close"] >= e21_1h * 0.9990 and
+        e21_1h >= e21_4h_ago * 1.0008 and
+        e21_1h >= e21_2h_ago * 1.0002 and
         reclaimed_15m_ema21 and
         not heavy_curr_1h_red and
-        (last_1h >= e50_1h * 0.999 or room_to_e50_1h_pct >= 0.85 or not e50_falling_48h) and
-        0.08 <= pos_in_48h <= 0.58 and
-        r_1h <= 66
+        (last_1h >= e50_1h * 1.000 or room_to_e50_1h_pct >= 1.50) and
+        0.12 <= pos_in_48h <= 0.55 and
+        r_1h <= 65
     )
     if is_1h_ema21_reclaim:
         return "1H_EMA21_RECLAIM", e21_1h, e50_1h, f"1H трамплин над EMA21 ({chg_48h:+.1f}%, диап. {pos_in_48h*100:.0f}%)", round(chg_48h, 1), round(pos_in_48h, 2)
@@ -399,7 +401,7 @@ def validate_1h_structure(candles_1h: list, nearest_sup: float, sup_touches: int
 
 def raw_max_score(regime):
     m = sum(learner.weight(k) for k in ("ema50", "ema21", "impulse", "rsi", "volume", "chg24h"))
-    m += max(learner.weight("indep"), learner.weight("news_pos"), learner.weight("hype"))
+    m += learner.weight("indep")
     m += 4.8
     return max(12.4, m)
 
@@ -831,19 +833,16 @@ async def live_score(sym, t, regime, btc_ret, news_items=None, deriv_t=None, is_
     gate_1h_live = sv_live.get("gate_1h", "1H_BAN")
 
     fng = get_fear_and_greed()
-    is_sync_bottom = (gate_1h_live in ("1H_DIP_BOUNCE", "1H_EMA21_RECLAIM") and sv_live.get("pos_in_48h", 0.5) <= 0.45 and fng <= 28)
 
-    if corr > tier_corr_limit and regime in ("neutral", "bear") and entry_mode_live != "reversal" and not is_sync_bottom:
-        raw -= 0.6
-    elif abs(corr) < 0.25 and gate_1h_live in ("1H_TREND_OK", "1H_SUPER_TREND", "1H_DIP_BOUNCE", "1H_EMA21_RECLAIM"):
+    if corr > tier_corr_limit and regime in ("neutral", "bear"):
+        raw -= 0.8
+    elif abs(corr) < 0.25 and gate_1h_live in ("1H_TREND_OK", "1H_SUPER_TREND", "1H_EMA21_RECLAIM"):
         raw += learner.weight("indep") * 1.15
-    elif corr < 0.45 or is_sync_bottom:
-        raw += learner.weight("indep") * 0.7
+    elif corr < 0.40:
+        raw += learner.weight("indep") * 0.6
 
     if fng >= 80:
         raw -= 0.5
-    elif fng <= 25 and (entry_mode_live == "reversal" or gate_1h_live in ("1H_DIP_BOUNCE", "1H_EMA21_RECLAIM")):
-        raw += 0.3
 
     if is_sector_hot(sector):
         raw += 0.4
@@ -857,14 +856,6 @@ async def live_score(sym, t, regime, btc_ret, news_items=None, deriv_t=None, is_
     cb = learner.coin_bias(sym)
     if cb:
         raw += cb
-
-    if news_items is not None:
-        name = await get_coin_name(base)
-        neg, pos_news, mentions, _ = check_sentiment(news_items, [base, name])
-        if pos_news > neg:
-            raw += learner.weight("news_pos")
-        elif mentions >= 2:
-            raw += learner.weight("hype")
 
     score10 = normalize(raw, regime)
 
@@ -937,9 +928,13 @@ async def scan(regime, tickers, deriv_tickers, limit=20):
     ranks_map = await get_ranks_for_pool(pool_bases)
     await fetch_missing_names(pool_bases)
 
-    news_items = await fetch_news_cache()
-
     btc_candles = await market_data.get_kline("BTCUSDT", "15", 120)
+    btc_candles_1h = await market_data.get_kline("BTCUSDT", "60", 60)
+    btc_1h_falling = False
+    if len(btc_candles_1h) >= 25:
+        btc_c1h = [c["close"] for c in btc_candles_1h]
+        btc_e21_s = ema(btc_c1h, 21)
+        btc_1h_falling = (btc_c1h[-1] < btc_e21_s[-1] * 0.999) or (btc_e21_s[-1] < btc_e21_s[-3] * 0.9995)
 
     raw_max = raw_max_score(regime)
     fng = get_fear_and_greed()
@@ -1050,27 +1045,36 @@ async def scan(regime, tickers, deriv_tickers, limit=20):
 
             corr = _corr_candles(candles_15m, btc_candles)
             tier_corr_limit = TIER_CORR_LIMITS.get(tier, 0.86)
-            is_sync_bottom = (gate_1h in ("1H_DIP_BOUNCE", "1H_EMA21_RECLAIM") and signal_values.get("pos_in_48h", 0.5) <= 0.45 and fng <= 28)
-            is_independent_mover = abs(corr) < 0.25 and gate_1h in ("1H_TREND_OK", "1H_SUPER_TREND", "1H_DIP_BOUNCE", "1H_EMA21_RECLAIM")
+            is_independent_mover = abs(corr) < 0.25 and gate_1h in ("1H_TREND_OK", "1H_SUPER_TREND", "1H_EMA21_RECLAIM")
 
-            if corr > tier_corr_limit and regime in ("neutral", "bear") and entry_mode != "reversal" and not is_sync_bottom:
-                score -= 0.6
+            # Медвежий стоп-кран: при падающем BTC в BEAR берём только независимые монеты (corr < 0.35) в тренде/трамплине (фикс FF, бан MON/ASTER/ETH)
+            if regime == "bear":
+                if btc_1h_falling:
+                    if corr >= 0.35 or gate_1h not in ("1H_TREND_OK", "1H_SUPER_TREND", "1H_EMA21_RECLAIM"):
+                        gate_1h = "1H_BAN"
+                        signal_values["gate_1h"] = "1H_BAN"
+                        signal_values["reason_1h"] = f"BEAR стоп-кран BTC (corr {corr:.2f})"
+                else:
+                    if corr >= 0.60 or gate_1h == "1H_DIP_BOUNCE":
+                        gate_1h = "1H_BAN"
+                        signal_values["gate_1h"] = "1H_BAN"
+                        signal_values["reason_1h"] = f"BEAR лимит связки с BTC (corr {corr:.2f})"
+
+            if corr > tier_corr_limit and regime in ("neutral", "bear"):
+                score -= 0.8
                 reasons.append(f"высокая связка с BTC ({tier}: corr {corr:.2f})")
             elif is_independent_mover:
                 score += learner.weight("indep") * 1.15
                 reasons.append(f"иммунитет от BTC (corr {corr:.2f})")
                 keys.append("indep")
-            elif corr < 0.45 or is_sync_bottom:
-                score += learner.weight("indep") * 0.7
-                reasons.append(f"синхронный разворот волны (corr {corr:.2f})")
+            elif corr < 0.40:
+                score += learner.weight("indep") * 0.6
+                reasons.append(f"слабая связка с BTC (corr {corr:.2f})")
                 keys.append("indep")
 
             if fng >= 80:
                 score -= 0.5
                 reasons.append(f"F&G перегрев ({fng}): -0.5")
-            elif fng <= 25 and (entry_mode == "reversal" or gate_1h in ("1H_DIP_BOUNCE", "1H_EMA21_RECLAIM")):
-                score += 0.3
-                reasons.append(f"F&G экстремальный страх ({fng}): +0.3")
 
             sb = learner.sector_bias(sector)
             if sb:
@@ -1090,25 +1094,6 @@ async def scan(regime, tickers, deriv_tickers, limit=20):
             if cb:
                 score += cb
                 reasons.append(f"доверие к монете: {cb:+.2f}")
-
-            name = await get_coin_name(base)
-            neg, pos_news, mentions, _ = check_sentiment(news_items, [base, name])
-
-            is_toxic = neg >= 2 and neg >= (pos_news * 2) and neg >= (mentions * 0.33)
-            if is_toxic:
-                FILTERED_BY_NEWS[:] = [item for item in FILTERED_BY_NEWS if item["symbol"] != sym]
-                FILTERED_BY_NEWS.append({"symbol": sym, "neg_count": f"{neg}/{mentions}", "time": int(time.time())})
-                FILTERED_BY_NEWS[:] = FILTERED_BY_NEWS[-10:]
-                return None
-
-            if pos_news > neg:
-                score += learner.weight("news_pos")
-                reasons.append(f"позитивный новостной фон ({pos_news})")
-                keys.append("news_pos")
-            elif mentions >= 2:
-                score += learner.weight("hype")
-                reasons.append(f"медиа-хайп ({mentions} упом.)")
-                keys.append("hype")
 
             score10 = (score / raw_max * SCORE_MAX) if raw_max > 0 else 0.0
             unbanned_raw = float(signal_values.get("unbanned_raw", score))

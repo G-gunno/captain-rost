@@ -408,19 +408,21 @@ class Shadow:
 
             nudge = 0.0
             if tot_n >= 4:
+                avg4 = sum(v["sum4"] for v in band_stats.values()) / tot_n
                 avg_mfe = sum(v["sum_mfe"] for v in band_stats.values()) / tot_n
                 avg_mae = abs(sum(v["sum_mae"] for v in band_stats.values()) / tot_n)
 
-                # Если рынок даёт пампы (MFE >= 2.5%), но мы их пропускаем (missed_pumps >= 2) — СНИЖАЕМ порог!
-                if missed_pumps >= 2 and avg_mfe >= 2.4:
-                    nudge = -0.20
-                elif avg_mfe < 1.3 and avg_mae > 2.2:
-                    nudge = 0.15
+                # На падающем рынке (avg4 < -0.25%) не снижаем порог — только ужесточаем отбор!
+                if avg4 < -0.25:
+                    nudge = 0.25
+                elif missed_pumps >= 2 and avg_mfe >= 2.8 and avg4 >= 0.20:
+                    nudge = -0.15
+                elif avg_mfe < 1.5 and avg_mae > 2.0:
+                    nudge = 0.20
 
             prev_nudge = float(self.tuning.get(f"nudge_{mode}", 0.0))
             smoothed_nudge = round(0.5 * prev_nudge + 0.5 * nudge, 2)
-            # Никогда не задираем порог выше +0.20, чтобы не ослеплять сканер на дне!
-            self.tuning[f"nudge_{mode}"] = max(-0.25, min(0.20, smoothed_nudge))
+            self.tuning[f"nudge_{mode}"] = max(-0.20, min(0.35, smoothed_nudge))
 
         total_pumps = 0
         sum_pull_pump = 0.0

@@ -125,26 +125,6 @@ class PositionManagerWorker:
             e21_series = ema(closes, 21)
             e21, e50 = e21_series[-1], ema(closes, 50)[-1]
 
-            base = sym[:-4]
-            name = await get_coin_name(base)
-            pos = paper.positions.get(sym)
-            if not pos:
-                continue
-
-            neg, pos_news, mentions, _ = check_sentiment(news_items, [base, name])
-            is_toxic = neg >= 2 and neg >= (pos_news * 2) and neg >= (mentions * 0.33)
-
-            if is_toxic:
-                bot_state.set_cooldown(sym, 7200)
-                if pnl_pct >= 0.8 or pnl_pct <= -0.3:
-                    if sym not in paper.positions:
-                        continue
-                    reason = "✂📰 Новости"
-                    ex = paper._sell(sym, last, reason, regime_now=regime)
-                    paper.log_event(sym, "sell", last, f"Новости {neg}/{mentions}", tp=pos.get("tp"), sl=pos.get("sl"), sup=pos.get("nearest_sup"), res=pos.get("nearest_res"))
-                    self._notify(f"💸 <b>Продажа</b> · {pair_html(sym, ex)}{grade_badge(ex)} · {reason} {neg}/{mentions}\n{pnl_emoji(ex['pnl_pct'])} {fmt_pct(ex['pnl_pct'])} · 💵 {usd(ex['pnl'])}")
-                    continue
-
             entry_mode = pos.get("entry_mode", "sniper")
             pos_gate_1h = pos.get("gate_1h", "")
             is_dip_or_reclaim_pos = (
@@ -167,7 +147,7 @@ class PositionManagerWorker:
 
             # На сделках со дна (1H_DIP_BOUNCE / 1H_EMA21_RECLAIM) НЕ сбрасываем позицию по «слому 15m EMA50»,
             # так как на дне часовой просадки цена изначально стартует ниже 15m EMA50!
-            if pos_age >= 2700 and not is_toxic and not is_dip_or_reclaim_pos and pnl_pct >= 0.55 and trend_broken and sym in paper.positions:
+            if pos_age >= 2700 and not is_dip_or_reclaim_pos and pnl_pct >= 0.55 and trend_broken and sym in paper.positions:
                 reason = "🪫 Слом тренда"
                 ex = paper._sell(sym, last, reason, regime_now=regime)
                 paper.log_event(sym, "sell_profit", last, reason, tp=pos.get("tp"), sl=pos.get("sl"), sup=pos.get("nearest_sup"), res=pos.get("nearest_res"))
@@ -243,19 +223,7 @@ class PositionManagerWorker:
             if not t:
                 continue
 
-            base = sym[:-4]
-            name = await get_coin_name(base)
-            if order not in paper.orders:
-                continue
-            neg, pos_news, mentions, _ = check_sentiment(news_items, [base, name])
-
-            if neg >= 2 and neg >= (pos_news * 2) and neg >= (mentions * 0.33):
-                paper.cancel_order(order["id"])
-                paper.log_event(sym, "cancel", t["last"], "Токсичные новости", tp=order.get("tp"), sl=order.get("sl"), sup=order.get("nearest_sup"), res=order.get("nearest_res"))
-                bot_state.set_cooldown(sym, 7200)
-                logger.info(f"PositionManager: ⚠️ Ордер {sym} снят -> токсичные новости ({neg}/{mentions})")
-                self._notify(f"⚠️ Снят · {pair_html(sym, order)} · ☠️⚰️ (новости)")
-                continue
+            # Новостной фильтр отключён от снятия ордеров (инфо-режим /news)
 
             entry_mode = order.get("entry_mode", "sniper")
             patterns = order.get("patterns", [])
