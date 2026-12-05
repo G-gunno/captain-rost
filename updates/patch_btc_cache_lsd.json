@@ -1,0 +1,23 @@
+{
+  "description": "3m 1H kline cache for BTCUSDT and exclude STETH/wrapped LSD clones from trading pool",
+  "operations": [
+    {
+      "action": "replace",
+      "file": "bot/exchange/market_data.py",
+      "old": "        # Часовики (\"60\") кэшируем на 15 минут (900 сек). 15-минутки не кэшируем.\n        ttl = 900 if interval == \"60\" else 0",
+      "new": "        # Часовики (\"60\") кэшируем на 15 минут (900 сек), но для BTCUSDT — 3 минуты (180 сек) для быстрого отклика стоп-крана.\n        ttl = (180 if symbol == \"BTCUSDT\" else 900) if interval == \"60\" else 0"
+    },
+    {
+      "action": "replace",
+      "file": "bot/strategy/scanner.py",
+      "old": "SYNTHETIC_BASES = {\n    \"AMZNX\", \"TSLAX\", \"NVDAX\", \"AAPLX\", \"COINX\", \"MSTRX\",\n    \"GOOGLX\", \"METAX\", \"SPYX\", \"QQQX\", \"HOODX\", \"CRCLX\",\n    \"MCDX\", \"NFLXX\", \"DFDVX\", \"MSFTX\", \"BRKX\", \"INTCX\", \"SPCXX\",\n}",
+      "new": "SYNTHETIC_BASES = {\n    \"AMZNX\", \"TSLAX\", \"NVDAX\", \"AAPLX\", \"COINX\", \"MSTRX\",\n    \"GOOGLX\", \"METAX\", \"SPYX\", \"QQQX\", \"HOODX\", \"CRCLX\",\n    \"MCDX\", \"NFLXX\", \"DFDVX\", \"MSFTX\", \"BRKX\", \"INTCX\", \"SPCXX\",\n}\n\nWRAPPED_BASES = {\n    \"STETH\", \"WETH\", \"WBTC\", \"WBETH\", \"CBETH\", \"METH\", \"BETH\", \"RETH\",\n    \"BBSOL\", \"BNSOL\", \"MSOL\", \"JITOSOL\", \"STSOL\",\n}"
+    },
+    {
+      "action": "replace",
+      "file": "bot/strategy/scanner.py",
+      "old": "    if base in STABLE_BASES or base in SYNTHETIC_BASES:\n        return False",
+      "new": "    if base in STABLE_BASES or base in SYNTHETIC_BASES or base in WRAPPED_BASES:\n        return False"
+    }
+  ]
+}
